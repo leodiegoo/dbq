@@ -4,8 +4,14 @@ import type { RedisConnection } from '../config/types.ts';
 import type { RedisPlan } from '../guards/types.ts';
 import { applyLimit } from '../output/envelope.ts';
 import type { ExecuteResult } from './mysql.ts';
+import { startRedisBridge } from '../network/bridge.ts';
 
-export type RedisExecuteOptions = { limit: number; maxBytes: number; timeoutMs: number };
+export type RedisExecuteOptions = {
+  limit: number;
+  maxBytes: number;
+  timeoutMs: number;
+  proxy?: string;
+};
 type RedisExecuteResult = ExecuteResult & { cursor?: string };
 
 const pairs = (values: unknown[], left: string, right: string): unknown[] => {
@@ -54,15 +60,28 @@ export const executeRedis = async (
   plan: RedisPlan,
   opts: RedisExecuteOptions,
 ): Promise<RedisExecuteResult> => {
+  const bridge = await startRedisBridge({
+    uri: connection.uri,
+    proxy: opts.proxy,
+    timeoutMs: opts.timeoutMs,
+  });
   const client = createClient({
-    url: connection.uri,
-    socket: { connectTimeout: opts.timeoutMs, reconnectStrategy: false },
+    url: bridge?.url ?? connection.uri,
+    socket: {
+      connectTimeout: opts.timeoutMs,
+      reconnectStrategy: false,
+      // TLS still ends at the database: the loopback bridge only moves bytes,
+      // and servername keeps certificate verification on the real host.
+      ...(bridge?.tls === true && bridge.servername !== undefined
+        ? { tls: true, servername: bridge.servername }
+        : {}),
+    },
   });
   client.on('error', () => undefined);
 
   try {
     await client.connect().catch((err: unknown) => {
-      throw toConnectionError(err);
+      throw bridge?.error() ?? toConnectionError(err);
     });
 
     const controller = new AbortController();
@@ -136,5 +155,6 @@ export const executeRedis = async (
     );
   } finally {
     if (client.isOpen) client.destroy();
+    await bridge?.close();
   }
 };

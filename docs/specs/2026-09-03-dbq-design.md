@@ -436,3 +436,30 @@ Development from source still needs Node 22.18 or newer, because Node 20 cannot 
 ## Revision of 2026-10-27 — releases through release-please
 
 The hand-made GitHub release that triggered `publish.yml` is replaced by one automatic path. `.github/workflows/release.yml` runs release-please on every push to `main`. It keeps a release PR open that bumps `package.json`, the version in `src/cli.ts` and `.release-please-manifest.json`, and writes `CHANGELOG.md`, all from Conventional Commits. Merging that PR creates the `v<version>` tag and release, and a `publish` job in the same workflow then runs the typecheck and test suite (including `tests/guards/`), checks that `package.json` and `dbq --version` equal the released version, and runs `npm publish --provenance`. `publish.yml` is deleted, so `npm publish --provenance` no longer runs from a hand-published release. The README's "Releases" section holds the usage steps.
+
+## Revision of 2026-12-13 — HTTP CONNECT proxy
+
+Connections can reach MySQL, PostgreSQL and Redis through an HTTP `CONNECT`
+proxy. The reasoning is in `docs/adr/0001-http-connect-proxy.md`; this revision
+records the contract.
+
+- A connection may carry `proxy`, an `http://` or `https://` URL; `defaults.proxy`
+  is the fallback. Credentials belong in the URL. Without either, `ALL_PROXY`,
+  `HTTPS_PROXY` and `HTTP_PROXY` (either case) are read in that order, and
+  `NO_PROXY` excludes matching hosts. The explicit field wins over `NO_PROXY`,
+  because the person named the tunnel.
+- The tunnel is opened below the engine. The guard still runs before any
+  connection, and no proxy setting unlocks writes. A refused or unreachable
+  tunnel is `CONNECTION_ERROR` (exit 4) with a proxy-specific hint; `dbq` never
+  falls back to a direct connection.
+- PostgreSQL and MySQL receive the tunnel as the driver stream. TLS still ends
+  at the database: both drivers use the database host as `servername`, so
+  certificate verification does not move to the proxy.
+- Redis has no socket hook, so its client dials a loopback bridge that pipes
+  bytes through `CONNECT`. `rediss://` still verifies the certificate against
+  the database host, not the bridge.
+- MongoDB is not covered: the driver only accepts SOCKS5 proxy options. An
+  explicit proxy on a MongoDB connection is a `USAGE` error rather than a silent
+  direct connection.
+- There is no proxy flag. A proxy password in `argv` would be readable by every
+  process on the machine.

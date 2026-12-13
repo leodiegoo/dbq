@@ -46,6 +46,20 @@ const kills = () => created.slice(1).flatMap((c) => c.sqls);
 beforeEach(() => {
   created.length = 0;
   killError = undefined;
+  // The engine reads the environment for a proxy when no field is set; clear
+  // it so the test does not depend on the machine running it.
+  for (const name of [
+    'ALL_PROXY',
+    'all_proxy',
+    'HTTPS_PROXY',
+    'https_proxy',
+    'HTTP_PROXY',
+    'http_proxy',
+    'NO_PROXY',
+    'no_proxy',
+  ]) {
+    delete process.env[name];
+  }
 });
 
 describe('executeMysql server-side kill', () => {

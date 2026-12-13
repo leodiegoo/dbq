@@ -5,6 +5,7 @@ import type { PostgresConnection } from '../config/types.ts';
 import type { SqlPlan } from '../guards/types.ts';
 import { applyLimit } from '../output/envelope.ts';
 import type { ExecuteOptions, ExecuteResult } from './mysql.ts';
+import { openProxyStream } from '../network/connect.ts';
 
 /** --database overrides the database in the URI path; without the flag, the path wins. */
 const withDatabase = (uri: string, database: string | undefined): string => {
@@ -33,9 +34,19 @@ export const executePostgres = async (
   plan: SqlPlan,
   opts: ExecuteOptions,
 ): Promise<ExecuteResult> => {
+  const uri = withDatabase(connection.uri, opts.database);
+  const stream = await openProxyStream({
+    uri,
+    defaultPort: 5432,
+    proxy: opts.proxy,
+    timeoutMs: opts.timeoutMs,
+  });
   const client = new pg.Client({
-    connectionString: withDatabase(connection.uri, opts.database),
+    connectionString: uri,
     connectionTimeoutMillis: opts.timeoutMs,
+    // pg calls the factory and then wraps the stream in TLS with the database
+    // host as servername, so certificate verification stays on the real host.
+    ...(stream === undefined ? {} : { stream: () => stream }),
   });
 
   try {

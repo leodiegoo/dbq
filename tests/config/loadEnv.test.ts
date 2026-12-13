@@ -224,6 +224,75 @@ describe('loadEnv', () => {
     expect(loadEnv({ root, project: 'proj', env: 'dev' }).database).toBeUndefined();
   });
 
+  it('should be keeping a proxy declared on a supported connection', () => {
+    const root = writeEnv({
+      connections: {
+        mysql: {
+          engine: 'mysql',
+          uri: 'mysql://u:p@h:3306/d',
+          proxy: 'http://proxy.internal:3128',
+        },
+      },
+    });
+    const resolved = loadEnv({ root, project: 'proj', env: 'dev' });
+    expect(resolved.connection).toMatchObject({ proxy: 'http://proxy.internal:3128' });
+    expect(resolved.proxy).toBe('http://proxy.internal:3128');
+  });
+
+  it('should be applying defaults.proxy to a connection that declares none', () => {
+    const root = writeEnv({
+      connections: mysqlEnv.connections,
+      defaults: { proxy: 'http://defaults.internal:8080' },
+    });
+    expect(loadEnv({ root, project: 'proj', env: 'dev' }).proxy).toBe(
+      'http://defaults.internal:8080',
+    );
+  });
+
+  it('should be preferring the connection proxy over defaults.proxy', () => {
+    const root = writeEnv({
+      connections: {
+        mysql: {
+          engine: 'mysql',
+          uri: 'mysql://u:p@h:3306/d',
+          proxy: 'http://field.internal:3128',
+        },
+      },
+      defaults: { proxy: 'http://defaults.internal:8080' },
+    });
+    expect(loadEnv({ root, project: 'proj', env: 'dev' }).proxy).toBe('http://field.internal:3128');
+  });
+
+  it('should be refusing a proxy that is not an HTTP or HTTPS URL', () => {
+    const root = writeEnv({
+      connections: {
+        mysql: { engine: 'mysql', uri: 'mysql://u:p@h:3306/d', proxy: 'socks5://127.0.0.1:1080' },
+      },
+    });
+    expect(codeOf(() => loadEnv({ root, project: 'proj', env: 'dev' }))).toBe('USAGE');
+  });
+
+  it('should be refusing a proxy field on a MongoDB connection instead of ignoring it', () => {
+    const root = writeEnv({
+      connections: {
+        mongo: {
+          engine: 'mongodb',
+          uri: 'mongodb://h:27017',
+          proxy: 'http://proxy.internal:3128',
+        },
+      },
+    });
+    expect(codeOf(() => loadEnv({ root, project: 'proj', env: 'dev' }))).toBe('USAGE');
+  });
+
+  it('should be refusing defaults.proxy when the selected connection is MongoDB', () => {
+    const root = writeEnv({
+      connections: { mongo: { engine: 'mongodb', uri: 'mongodb://h:27017' } },
+      defaults: { proxy: 'http://proxy.internal:3128' },
+    });
+    expect(codeOf(() => loadEnv({ root, project: 'proj', env: 'dev' }))).toBe('USAGE');
+  });
+
   it('should not be leaking the uri password in a validation error', () => {
     const root = writeEnv({
       connections: { x: { engine: 'oracle', uri: 'oracle://u:hunter2@h/d' } },
