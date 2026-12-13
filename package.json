@@ -1,6 +1,6 @@
 {
   "name": "@leodiegoo/dbq",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Read-only query runner for SQL, MongoDB and Redis",
   "type": "module",
   "repository": {
