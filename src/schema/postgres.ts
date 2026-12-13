@@ -17,13 +17,19 @@ const quote = (value: string): string => `'${value.replace(/'/g, "''")}'`;
 export const postgresSchema = async (
   connection: PostgresConnection,
   target: string | undefined,
-  opts: { timeoutMs: number; database?: string },
+  opts: { timeoutMs: number; database?: string; proxy?: string },
 ): Promise<unknown[]> => {
   const run = async (statement: string): Promise<unknown[]> => {
     const result = await executePostgres(
       connection,
       { kind: 'sql', statement },
-      { limit: 0, timeoutMs: opts.timeoutMs, explain: false, database: opts.database },
+      {
+        limit: 0,
+        timeoutMs: opts.timeoutMs,
+        explain: false,
+        database: opts.database,
+        proxy: opts.proxy,
+      },
     );
     return result.rows;
   };
@@ -65,7 +71,7 @@ export const postgresSchema = async (
 
 export const postgresDatabases = async (
   connection: PostgresConnection,
-  opts: { timeoutMs: number; database?: string },
+  opts: { timeoutMs: number; database?: string; proxy?: string },
 ): Promise<unknown[]> => {
   const result = await executePostgres(
     connection,

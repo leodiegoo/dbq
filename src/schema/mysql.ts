@@ -7,7 +7,7 @@ const IDENTIFIER = /^[A-Za-z0-9_$]+$/;
 export const mysqlSchema = async (
   connection: MysqlConnection,
   table: string | undefined,
-  opts: { timeoutMs: number; database?: string },
+  opts: { timeoutMs: number; database?: string; proxy?: string },
 ): Promise<unknown[]> => {
   if (table !== undefined && !IDENTIFIER.test(table)) {
     throw new DbqError(
@@ -24,7 +24,13 @@ export const mysqlSchema = async (
   const result = await executeMysql(
     connection,
     { kind: 'sql', statement },
-    { limit: 0, timeoutMs: opts.timeoutMs, explain: false, database: opts.database },
+    {
+      limit: 0,
+      timeoutMs: opts.timeoutMs,
+      explain: false,
+      database: opts.database,
+      proxy: opts.proxy,
+    },
   );
 
   return result.rows;

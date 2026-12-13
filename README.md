@@ -158,13 +158,41 @@ hint: run: chmod 600 /Users/…/dev.json
 | `connections.<name>.engine`   | yes      | `"mysql"`, `"postgres"`, `"mongodb"` or `"redis"`             |
 | `connections.<name>.uri`      | yes      | full connection URI; Redis logical DB belongs in its URI path |
 | `connections.<name>.database` | no       | **default** database for SQL/MongoDB connections              |
+| `connections.<name>.proxy`    | no       | HTTP CONNECT proxy for MySQL, PostgreSQL and Redis            |
 | `defaults.limit`              | no       | row/item ceiling (built-in: `500`)                            |
 | `defaults.maxBytes`           | no       | Redis string-value ceiling (built-in: `1000000`)              |
 | `defaults.timeoutMs`          | no       | statement timeout (built-in: `30000`)                         |
+| `defaults.proxy`              | no       | default proxy for connections that declare none               |
 
 **Precedence:** invocation flag > file `defaults` > built-in default.
 
 A database name in the URI path is **always ignored**. Only the `database` field and the `-D` flag decide where the query runs, so no two implicit sources can disagree.
+
+### Proxy
+
+When the only egress is an HTTP proxy, point a connection at it:
+
+```json
+{
+  "connections": {
+    "mysql": {
+      "engine": "mysql",
+      "uri": "mysql://reader:password@10.0.0.1:3306/mydb",
+      "proxy": "http://proxy.internal:3128"
+    }
+  }
+}
+```
+
+`dbq` opens an HTTP `CONNECT` tunnel and speaks the database protocol inside it. TLS still ends at the database host: the certificate is verified against the host in the URI, never against the proxy. A refused tunnel (407, 403, 5xx) is a `CONNECTION_ERROR` (exit 4) with a hint, and `dbq` never falls back to a direct connection.
+
+The `proxy` field accepts `http://` and `https://` URLs, with optional credentials (`http://user:password@proxy:3128`). It applies to **MySQL, PostgreSQL and Redis**. MongoDB is not supported, and an explicit proxy on a MongoDB connection is refused instead of being silently ignored.
+
+Without the field, the environment is used, in this order: `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` (uppercase or lowercase). `NO_PROXY` skips the proxy for a matching database host; a comma-separated list of hosts, optional ports, `.example.com` and `*` is accepted. The explicit `proxy` field wins over `NO_PROXY`. A SOCKS URL in the environment is ignored rather than turned into an error.
+
+Redis creates its own socket, so `dbq` starts a loopback bridge on `127.0.0.1` for the duration of the command and points the client at it. TLS still runs between the client and the database, with the database host as `servername`, so `rediss://` certificates keep being verified against the real host.
+
+There is no proxy flag: a proxy password in `argv` would be visible to every process on the machine. Put it in the connection field or the environment.
 
 ### One file groups N connections
 

@@ -194,6 +194,7 @@ Examples:
         timeoutMs: resolved.timeoutMs,
         explain: opts.explain === true,
         database: resolved.database,
+        proxy: resolved.proxy,
       };
 
       let result;
@@ -287,7 +288,11 @@ Examples:
         );
       }
 
-      const schemaOptions = { timeoutMs: resolved.timeoutMs, database: resolved.database };
+      const schemaOptions = {
+        timeoutMs: resolved.timeoutMs,
+        database: resolved.database,
+        proxy: resolved.proxy,
+      };
       let rows;
       if (connection.engine === 'mysql')
         rows = await mysqlSchema(connection, target, schemaOptions);
@@ -336,11 +341,14 @@ Examples:
         const result = await executeMysql(
           connection,
           { kind: 'sql', statement: 'SHOW DATABASES' },
-          { limit: 0, timeoutMs: resolved.timeoutMs, explain: false },
+          { limit: 0, timeoutMs: resolved.timeoutMs, explain: false, proxy: resolved.proxy },
         );
         rows = result.rows;
       } else if (connection.engine === 'postgres') {
-        rows = await postgresDatabases(connection, { timeoutMs: resolved.timeoutMs });
+        rows = await postgresDatabases(connection, {
+          timeoutMs: resolved.timeoutMs,
+          proxy: resolved.proxy,
+        });
       } else if (connection.engine === 'redis') {
         throw new DbqError(
           'USAGE',

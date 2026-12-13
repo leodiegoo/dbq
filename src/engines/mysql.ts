@@ -3,12 +3,14 @@ import { DbqError, scrubUri, toConnectionError, toDbqError } from '../errors.ts'
 import type { MysqlConnection } from '../config/types.ts';
 import type { SqlPlan } from '../guards/types.ts';
 import { applyLimit } from '../output/envelope.ts';
+import { openProxyStream } from '../network/connect.ts';
 
 export type ExecuteOptions = {
   limit: number;
   timeoutMs: number;
   explain: boolean;
   database?: string;
+  proxy?: string;
 };
 
 /** --database overrides the database in the URI path; without the flag, the path wins. */
@@ -30,26 +32,45 @@ const ER_NO_SUCH_THREAD = 1094;
  * side connection because the main one is busy running the query. Returns a
  * warning when the kill did not land, so callers can surface it.
  */
-const killQuery = async (uri: string, threadId: number): Promise<string | undefined> => {
-  const side = createConnection({ uri, connectTimeout: KILL_TIMEOUT_MS });
+const killQuery = async (
+  uri: string,
+  threadId: number,
+  proxy: string | undefined,
+): Promise<string | undefined> => {
+  let side: ReturnType<typeof createConnection> | undefined;
   try {
+    const stream = await openProxyStream({
+      uri,
+      defaultPort: 3306,
+      proxy,
+      timeoutMs: KILL_TIMEOUT_MS,
+    });
+    side = createConnection({
+      uri,
+      connectTimeout: KILL_TIMEOUT_MS,
+      ...(stream === undefined ? {} : { stream }),
+    });
+    const sideClient = side;
     await new Promise<void>((resolve, reject) => {
-      side.connect((err) => (err ? reject(err) : resolve()));
+      sideClient.connect((err) => (err ? reject(err) : resolve()));
     });
     await new Promise<void>((resolve, reject) => {
       // threadId comes from the driver handshake, never from user input.
-      side.query({ sql: `KILL QUERY ${Math.trunc(threadId)}`, timeout: KILL_TIMEOUT_MS }, (err) => {
-        // The thread is already gone: the query is not running, which is the goal.
-        if (err && (err as { errno?: number }).errno !== ER_NO_SUCH_THREAD) reject(err);
-        else resolve();
-      });
+      sideClient.query(
+        { sql: `KILL QUERY ${Math.trunc(threadId)}`, timeout: KILL_TIMEOUT_MS },
+        (err) => {
+          // The thread is already gone: the query is not running, which is the goal.
+          if (err && (err as { errno?: number }).errno !== ER_NO_SUCH_THREAD) reject(err);
+          else resolve();
+        },
+      );
     });
     return undefined;
   } catch (err) {
     const reason = scrubUri(err instanceof Error ? err.message : String(err));
     return `warning: could not stop the query on the server (thread ${threadId}); it may still be running: ${reason}`;
   } finally {
-    side.destroy();
+    side?.destroy();
   }
 };
 
@@ -59,8 +80,15 @@ export const executeMysql = async (
   opts: ExecuteOptions,
 ): Promise<ExecuteResult> => {
   const uri = withDatabase(connection.uri, opts.database);
+  const stream = await openProxyStream({
+    uri,
+    defaultPort: 3306,
+    proxy: opts.proxy,
+    timeoutMs: opts.timeoutMs,
+  });
   const client = createConnection({
     uri,
+    ...(stream === undefined ? {} : { stream }),
     // Defence in depth at the driver: even if the guard failed, the server
     // would reject any attempt to chain a second statement.
     multipleStatements: false,
@@ -77,7 +105,7 @@ export const executeMysql = async (
     if (!running) return undefined;
     running = false;
     const threadId = client.threadId;
-    const warning = threadId ? await killQuery(uri, threadId) : undefined;
+    const warning = threadId ? await killQuery(uri, threadId, opts.proxy) : undefined;
     destroyed = true;
     client.destroy();
     return warning;
