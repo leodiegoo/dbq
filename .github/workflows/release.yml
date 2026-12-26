@@ -12,6 +12,7 @@ jobs:
     permissions:
       contents: write # tag and GitHub release
       pull-requests: write # release PR
+      issues: write # release PR labels
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       version: ${{ steps.release.outputs.version }}
