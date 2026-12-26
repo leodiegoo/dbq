@@ -45,7 +45,7 @@ jobs:
 
       - name: Install
         run: |
-          pnpm install --frozen-lockfile --config.strict-dep-builds=false
+          pnpm install --frozen-lockfile
 
       # The read-only guard suite gates every release.
       - name: Typecheck
