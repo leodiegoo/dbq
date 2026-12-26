@@ -20,7 +20,8 @@ describe.skipIf(!uri)('executeMysql against a real MySQL', () => {
         { kind: 'sql', statement: 'SELECT 1 AS n' } as never,
         { limit: 10, timeoutMs: 5000, explain: false, proxy: proxy.url },
       );
-      expect(result.rows).toEqual([{ n: 1 }]);
+      // MySQL types the literal as BIGINT, which dbq returns as text so large values stay exact.
+      expect(result.rows).toEqual([{ n: '1' }]);
       expect(proxy.requests[0]).toContain('CONNECT 127.0.0.1:');
     } finally {
       await proxy.close();
